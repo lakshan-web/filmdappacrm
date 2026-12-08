@@ -151,34 +151,20 @@ export function formatAuthError(error: any, email?: string): string {
 
 // ─── Environment Variable Resolution ────────────────────────────────────────
 
-const rawUrl = (
-  (import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
-  (import.meta.env.SUPABASE_URL as string | undefined) ||
-  (import.meta.env.VITE_PUBLIC_SUPABASE_URL as string | undefined) ||
-  (import.meta.env.VITE_SUPABASE_PROJECT_URL as string | undefined) ||
-  ''
-)
+const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || ''
 
 const sanitizedUrl = sanitizeSupabaseUrl(rawUrl)
-export const supabaseUrl = sanitizedUrl || 'https://hzxbafhukbnopygzsvyc.supabase.co'
+export const supabaseUrl = sanitizedUrl
 
 if (rawUrl && rawUrl.trim() !== supabaseUrl) {
   console.info('[Filmdappa CRM] Normalized Supabase URL from:', rawUrl, 'to:', supabaseUrl)
 }
 
-const rawKey = (
-  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
-  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
-  (import.meta.env.SUPABASE_ANON_KEY as string | undefined) ||
-  (import.meta.env.SUPABASE_KEY as string | undefined) ||
-  ''
-)
+const rawKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || ''
 
 export const supabaseAnonKey = rawKey?.trim().replace(/^['"]|['"]$/g, '').trim() || ''
 
 // ─── Config validation ─────────────────────────────────────────────────────
-
-const PLACEHOLDER = 'PASTE_YOUR_PUBLISHABLE_KEY_HERE'
 
 if (!supabaseUrl) {
   console.error(
@@ -194,14 +180,7 @@ if (!supabaseAnonKey) {
   )
 }
 
-function isConfigured(): boolean {
-  if (!supabaseUrl || !supabaseAnonKey) return false
-  if (supabaseAnonKey === PLACEHOLDER || supabaseAnonKey === 'placeholder-anon-key-replace-in-env') return false
-  if (supabaseUrl.includes('placeholder') || supabaseUrl.includes('YOUR_PROJECT_REF')) return false
-  return true
-}
-
-export const isSupabaseReady = isConfigured()
+export const isSupabaseReady = Boolean(supabaseUrl && supabaseAnonKey)
 
 // ─── Safe Diagnostic & Self-Healing Fetch ──────────────────────────────────
 
@@ -262,10 +241,8 @@ function createSafeDiagnosticFetch(nativeFetch: typeof fetch = fetch): typeof fe
 // ─── Supabase Client ───────────────────────────────────────────────────────
 
 export const supabase = createClient(
-  supabaseUrl,
-  supabaseAnonKey && supabaseAnonKey !== PLACEHOLDER
-    ? supabaseAnonKey
-    : 'placeholder-anon-key-replace-in-env',
+  supabaseUrl || 'https://invalid.supabase.co',
+  supabaseAnonKey || 'missing-anon-key',
   {
     auth: {
       autoRefreshToken: true,
@@ -292,7 +269,7 @@ export function getSupabaseDiagnostics() {
     isValidRootUrl: isCleanRoot,
     authEndpoint: clientAuthUrl,
     restEndpoint: clientRestUrl,
-    hasAnonKey: Boolean(supabaseAnonKey && supabaseAnonKey !== PLACEHOLDER),
+    hasAnonKey: Boolean(supabaseAnonKey),
     anonKeyPrefix: supabaseAnonKey ? `${supabaseAnonKey.slice(0, 8)}...` : 'none',
   }
 }
