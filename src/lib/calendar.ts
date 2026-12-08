@@ -106,6 +106,192 @@ export function dateIsInMonth(dateStr: string, monthKey: string): boolean {
   return dateStr.startsWith(monthKey)
 }
 
+export type DateRangePreset =
+  | 'today'
+  | 'this_week'
+  | 'this_month'
+  | 'last_month'
+  | 'custom'
+
+export interface DateRange {
+  startDate: string
+  endDate: string
+  preset: DateRangePreset
+}
+
+export function toDateStr(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function getPresetDateRange(
+  preset: Exclude<DateRangePreset, 'custom'>,
+  now: Date = new Date(),
+): DateRange {
+  const y = now.getFullYear()
+  const m = now.getMonth()
+  const d = now.getDate()
+
+  if (preset === 'today') {
+    const today = toDateStr(new Date(y, m, d))
+    return { startDate: today, endDate: today, preset: 'today' }
+  }
+
+  if (preset === 'this_week') {
+    const dayOfWeek = now.getDay()
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek
+    const start = new Date(y, m, d + diffToMonday)
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
+    return {
+      startDate: toDateStr(start),
+      endDate: toDateStr(end),
+      preset: 'this_week',
+    }
+  }
+
+  if (preset === 'last_month') {
+    const start = new Date(y, m - 1, 1)
+    const end = new Date(y, m, 0)
+    return {
+      startDate: toDateStr(start),
+      endDate: toDateStr(end),
+      preset: 'last_month',
+    }
+  }
+
+  // 'this_month'
+  const start = new Date(y, m, 1)
+  const end = new Date(y, m + 1, 0)
+  return {
+    startDate: toDateStr(start),
+    endDate: toDateStr(end),
+    preset: 'this_month',
+  }
+}
+
+export function getDefaultDateRange(): DateRange {
+  return getPresetDateRange('this_month')
+}
+
+export function dateIsInRange(
+  dateStr: string,
+  startDate: string,
+  endDate: string,
+): boolean {
+  if (!dateStr) return false
+  const dateOnly = dateStr.slice(0, 10)
+  return dateOnly >= startDate && dateOnly <= endDate
+}
+
+export function formatDateRangeLabel(range: DateRange): string {
+  const { startDate, endDate, preset } = range
+  if (preset === 'this_month' || preset === 'last_month') {
+    const [y, m] = startDate.split('-')
+    const mIdx = parseInt(m, 10) - 1
+    if (MONTH_NAMES[mIdx]) {
+      return `${MONTH_NAMES[mIdx]} ${y}`
+    }
+  }
+  if (startDate === endDate) {
+    return formatDateDisplay(startDate)
+  }
+  return `${formatDateDisplay(startDate)} – ${formatDateDisplay(endDate)}`
+}
+
+export interface ChartBucket {
+  label: string
+  startDate: string
+  endDate: string
+}
+
+function parseUtcDate(dateStr: string): Date {
+  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number)
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1))
+}
+
+function formatUtcDate(date: Date): string {
+  const y = date.getUTCFullYear()
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(date.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function getChartBuckets(
+  startDate: string,
+  endDate: string,
+): ChartBucket[] {
+  if (!startDate || !endDate || startDate > endDate) return []
+  const start = parseUtcDate(startDate)
+  const end = parseUtcDate(endDate)
+  const totalDays =
+    Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
+
+  if (totalDays <= 14) {
+    const buckets: ChartBucket[] = []
+    for (let i = 0; i < totalDays; i++) {
+      const cur = new Date(start.getTime() + i * 86400000)
+      const iso = formatUtcDate(cur)
+      const day = cur.getUTCDate()
+      const mon = SHORT_MONTH_NAMES[cur.getUTCMonth()] || ''
+      buckets.push({
+        label: `${day} ${mon}`,
+        startDate: iso,
+        endDate: iso,
+      })
+    }
+    return buckets
+  }
+
+  if (totalDays <= 62) {
+    const buckets: ChartBucket[] = []
+    let cursor = start.getTime()
+    const endMs = end.getTime()
+    while (cursor <= endMs) {
+      const bStart = new Date(cursor)
+      const bEndMs = Math.min(cursor + 6 * 86400000, endMs)
+      const bEnd = new Date(bEndMs)
+      const sDay = bStart.getUTCDate()
+      const eDay = bEnd.getUTCDate()
+      const mon = SHORT_MONTH_NAMES[bEnd.getUTCMonth()] || ''
+      buckets.push({
+        label: sDay === eDay ? `${sDay} ${mon}` : `${sDay}-${eDay} ${mon}`,
+        startDate: formatUtcDate(bStart),
+        endDate: formatUtcDate(bEnd),
+      })
+      cursor = bEndMs + 86400000
+    }
+    return buckets
+  }
+
+  const buckets: ChartBucket[] = []
+  let y = start.getUTCFullYear()
+  let m = start.getUTCMonth()
+  const endY = end.getUTCFullYear()
+  const endM = end.getUTCMonth()
+  const multiYear = y !== endY
+
+  while (y < endY || (y === endY && m <= endM)) {
+    const mStart = new Date(Date.UTC(y, m, 1))
+    const mEnd = new Date(Date.UTC(y, m + 1, 0))
+    const clampedStart = mStart < start ? start : mStart
+    const clampedEnd = mEnd > end ? end : mEnd
+    const shortMon = SHORT_MONTH_NAMES[m] || ''
+    buckets.push({
+      label: multiYear ? `${shortMon} ${String(y).slice(2)}` : shortMon,
+      startDate: formatUtcDate(clampedStart),
+      endDate: formatUtcDate(clampedEnd),
+    })
+    m += 1
+    if (m > 11) {
+      m = 0
+      y += 1
+    }
+  }
+  return buckets
+}
+
 export function formatDateDisplay(dateStr: string): string {
   if (!dateStr) return '—'
   const parts = dateStr.slice(0, 10).split('-')

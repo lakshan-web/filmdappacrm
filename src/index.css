@@ -234,6 +234,10 @@ td small { display: block; margin-top: 4px; color: var(--muted); font-size: 8px;
   .page-header { align-items: flex-start; flex-direction: column; }
   .page-header > :last-child { width: 100%; }
   .page-header .btn { width: 100%; }
+  .date-filter { width: 100%; align-items: stretch; }
+  .date-inputs-row { width: 100%; }
+  .date-inputs-row .date-field { flex: 1; min-width: 130px; }
+  .page-header .date-filter .date-filter-btn { width: auto; flex: 1; }
   .summary-grid, .client-grid, .staff-grid, .detail-summary, .detail-summary.three, .summary-strip, .two-column, .report-columns, .form-grid { grid-template-columns: 1fr; }
   .detail-summary > div, .summary-strip > div { min-height: 86px; border-right: 0; border-bottom: 1px solid var(--black); }
   .detail-summary > div:last-child, .summary-strip > div:last-child { border-bottom: 0; }
@@ -432,6 +436,16 @@ td small { display: block; margin-top: 4px; color: var(--muted); font-size: 8px;
 .month-nav-btn { width: 34px; height: 40px; display: grid; place-items: center; border: 1px solid var(--black); border-radius: 9px; background: var(--white); cursor: pointer; transition: background .12s ease; }
 .month-nav-btn:hover:not(:disabled) { background: var(--soft); }
 .month-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.date-filter { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.date-preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.date-preset-btn { height: 30px; padding: 0 11px; border: 1px solid var(--black); border-radius: 99px; background: var(--white); color: var(--black); font-size: 11px; font-weight: 600; cursor: pointer; transition: background .12s ease, color .12s ease; white-space: nowrap; }
+.date-preset-btn:hover { background: var(--soft); }
+.date-preset-btn.active { background: var(--black); color: var(--white); }
+.date-inputs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.date-field { height: 40px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; border: 1px solid var(--black); border-radius: 9px; background: var(--white); font-size: 11px; font-weight: 600; }
+.date-field span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.date-field input[type="date"] { border: 0; outline: 0; background: transparent; font-size: 12px; font-weight: 600; color: var(--black); font-family: inherit; }
+.date-filter-btn { min-height: 40px; padding: 0 14px; font-size: 11px; }
 .empty-box { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 42px 20px; text-align: center; color: var(--muted); gap: 8px; font-size: 12px; }
 .empty-box strong { color: var(--black); font-size: 14px; }
 .toast-notice { position: fixed; bottom: 24px; right: 24px; z-index: 999; padding: 12px 20px; background: var(--black); color: var(--white); border-radius: 9px; font-size: 13px; font-weight: 500; box-shadow: 0 4px 14px rgba(0,0,0,0.2); }

@@ -17,7 +17,7 @@ import {
   isStaffSalaryExpense,
   expenseMatchesStaff,
 } from './crmData'
-import { MonthOption, formatDateDisplay } from './calendar'
+import { MonthOption, dateIsInRange, formatDateDisplay } from './calendar'
 import filmdappaLogo from '../assets/filmdappa-logo.jpg'
 
 export type ReportType = 'comprehensive' | 'clients' | 'staff' | 'expenses'
@@ -724,17 +724,16 @@ export async function buildPdfDocument(options: GeneratePdfOptions): Promise<Uin
   )
   const totalRevenue = activeClients.reduce((sum, c) => sum + Number(c.amount || 0), 0)
 
-  const monthPayments = payments.filter((p) => p.payment_date && p.payment_date.startsWith(monthInfo.key))
+  const monthPayments = payments.filter((p) => dateIsInRange(p.payment_date, monthInfo.startDate, monthInfo.endDate))
   const cashReceived = monthPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
   const outstanding = Math.max(0, totalRevenue - cashReceived)
 
-  const monthExpenses = expenses.filter((e) => e.date && e.date.startsWith(monthInfo.key))
+  const monthExpenses = expenses.filter((e) => dateIsInRange(e.date, monthInfo.startDate, monthInfo.endDate))
   const totalLedgerExpenses = monthExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0)
 
   const legacyMonthStaffPayments = staffPayments.filter(
     (sp) =>
-      sp.payment_date &&
-      sp.payment_date.startsWith(monthInfo.key) &&
+      dateIsInRange(sp.payment_date, monthInfo.startDate, monthInfo.endDate) &&
       !expenses.some(
         (e) =>
           e.id === sp.id ||
@@ -1022,17 +1021,16 @@ export function openPrintableReport(options: GeneratePdfOptions): void {
   )
   const totalRevenue = activeClients.reduce((sum, c) => sum + Number(c.amount || 0), 0)
 
-  const monthPayments = payments.filter((p) => p.payment_date && p.payment_date.startsWith(monthInfo.key))
+  const monthPayments = payments.filter((p) => dateIsInRange(p.payment_date, monthInfo.startDate, monthInfo.endDate))
   const cashReceived = monthPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
   const outstanding = Math.max(0, totalRevenue - cashReceived)
 
-  const monthExpenses = expenses.filter((e) => e.date && e.date.startsWith(monthInfo.key))
+  const monthExpenses = expenses.filter((e) => dateIsInRange(e.date, monthInfo.startDate, monthInfo.endDate))
   const totalLedgerExpenses = monthExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0)
 
   const legacyMonthStaffPayments = staffPayments.filter(
     (sp) =>
-      sp.payment_date &&
-      sp.payment_date.startsWith(monthInfo.key) &&
+      dateIsInRange(sp.payment_date, monthInfo.startDate, monthInfo.endDate) &&
       !expenses.some(
         (e) =>
           e.id === sp.id ||

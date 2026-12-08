@@ -3,15 +3,23 @@ import { useAuth } from "./auth/AuthContext"
 import { LoginPage } from "./auth/LoginPage"
 import filmdappaLogo from "./assets/filmdappa-logo.jpg"
 import {
+  MonthOption,
   FINANCIAL_MONTHS,
   INITIAL_MONTH_KEY,
   MIN_FINANCIAL_DATE,
   MAX_FINANCIAL_DATE,
+  DateRange,
+  DateRangePreset,
   getMonthByKey,
   getPrevMonthKey,
   getNextMonthKey,
   isValidFinancialDate,
   dateIsInMonth,
+  dateIsInRange,
+  getPresetDateRange,
+  getDefaultDateRange,
+  formatDateRangeLabel,
+  getChartBuckets,
   formatDateDisplay,
   formatMoney,
 } from "./lib/calendar"
@@ -534,51 +542,122 @@ function Search({
   )
 }
 
-// ─── Month Navigation Component ─────────────────────────────────────────────
+// ─── Date Range Filter Component ────────────────────────────────────────────
 
-function MonthNavigator({
-  selectedMonth,
+const DATE_PRESETS: { key: DateRangePreset; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "this_week", label: "This Week" },
+  { key: "this_month", label: "This Month" },
+  { key: "last_month", label: "Last Month" },
+  { key: "custom", label: "Custom Date Range" },
+]
+
+function DateRangeFilter({
+  dateRange,
   onChange,
 }: {
-  selectedMonth: string
-  onChange: (monthKey: string) => void
+  dateRange: DateRange
+  onChange: (next: DateRange) => void
 }) {
-  const prevKey = getPrevMonthKey(selectedMonth)
-  const nextKey = getNextMonthKey(selectedMonth)
+  const [draftFrom, setDraftFrom] = useState(dateRange.startDate)
+  const [draftTo, setDraftTo] = useState(dateRange.endDate)
+  const [draftPreset, setDraftPreset] = useState<DateRangePreset>(dateRange.preset)
+
+  useEffect(() => {
+    setDraftFrom(dateRange.startDate)
+    setDraftTo(dateRange.endDate)
+    setDraftPreset(dateRange.preset)
+  }, [dateRange.startDate, dateRange.endDate, dateRange.preset])
+
+  const handlePresetClick = (preset: DateRangePreset) => {
+    if (preset === "custom") {
+      setDraftPreset("custom")
+      return
+    }
+    const next = getPresetDateRange(preset)
+    setDraftFrom(next.startDate)
+    setDraftTo(next.endDate)
+    setDraftPreset(next.preset)
+    onChange(next)
+  }
+
+  const handleApply = () => {
+    if (!draftFrom || !draftTo) return
+    const startDate = draftFrom <= draftTo ? draftFrom : draftTo
+    const endDate = draftFrom <= draftTo ? draftTo : draftFrom
+    setDraftFrom(startDate)
+    setDraftTo(endDate)
+    onChange({
+      startDate,
+      endDate,
+      preset: draftPreset,
+    })
+  }
+
+  const handleReset = () => {
+    const def = getDefaultDateRange()
+    setDraftFrom(def.startDate)
+    setDraftTo(def.endDate)
+    setDraftPreset(def.preset)
+    onChange(def)
+  }
 
   return (
-    <div className="month-nav">
-      <button
-        type="button"
-        className="month-nav-btn"
-        title="Previous month"
-        disabled={!prevKey}
-        onClick={() => prevKey && onChange(prevKey)}
-      >
-        ‹
-      </button>
-      <label className="month-select">
-        <Icon name="calendar" size={16} />
-        <select
-          value={selectedMonth}
-          onChange={(e) => onChange(e.target.value)}
+    <div className="date-filter">
+      <div className="date-preset-row" role="group" aria-label="Quick date options">
+        {DATE_PRESETS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            className={`date-preset-btn ${draftPreset === p.key ? "active" : ""}`}
+            onClick={() => handlePresetClick(p.key)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className="date-inputs-row">
+        <label className="date-field">
+          <span>From Date</span>
+          <input
+            type="date"
+            aria-label="From Date"
+            value={draftFrom}
+            max={draftTo || undefined}
+            onChange={(e) => {
+              setDraftFrom(e.target.value)
+              setDraftPreset("custom")
+            }}
+          />
+        </label>
+        <label className="date-field">
+          <span>To Date</span>
+          <input
+            type="date"
+            aria-label="To Date"
+            value={draftTo}
+            min={draftFrom || undefined}
+            onChange={(e) => {
+              setDraftTo(e.target.value)
+              setDraftPreset("custom")
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-dark date-filter-btn"
+          onClick={handleApply}
         >
-          {FINANCIAL_MONTHS.map((m) => (
-            <option key={m.key} value={m.key}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        type="button"
-        className="month-nav-btn"
-        title="Next month"
-        disabled={!nextKey}
-        onClick={() => nextKey && onChange(nextKey)}
-      >
-        ›
-      </button>
+          Apply Filter
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline date-filter-btn"
+          onClick={handleReset}
+        >
+          Reset Filter
+        </button>
+      </div>
     </div>
   )
 }
@@ -586,33 +665,31 @@ function MonthNavigator({
 // ─── Cash Flow Chart ────────────────────────────────────────────────────────
 
 function CashFlowChart({
-  selectedMonth,
+  dateRange,
   payments = [],
   expenses = [],
   staffPayments = [],
   currency,
 }: {
-  selectedMonth: string
+  dateRange: DateRange
   payments: ClientPaymentRecord[]
   expenses: ExpenseRecord[]
   staffPayments?: StaffPaymentRecord[]
   currency: string
 }) {
-  const curIdx = FINANCIAL_MONTHS.findIndex((m) => m.key === selectedMonth)
-  const startIdx = Math.max(0, curIdx - 5)
-  const slice = FINANCIAL_MONTHS.slice(startIdx, curIdx + 1)
+  const buckets = getChartBuckets(dateRange.startDate, dateRange.endDate)
 
-  const data = slice.map((m) => {
+  const data = buckets.map((b) => {
     const inc = payments
-      .filter((p) => dateIsInMonth(p.payment_date, m.key))
+      .filter((p) => dateIsInRange(p.payment_date, b.startDate, b.endDate))
       .reduce((sum, p) => sum + Number(p.amount || 0), 0)
     const ledgerExp = expenses
-      .filter((e) => dateIsInMonth(e.date, m.key))
+      .filter((e) => dateIsInRange(e.date, b.startDate, b.endDate))
       .reduce((sum, e) => sum + Number(e.amount || 0), 0)
     const legacyExp = staffPayments
       .filter(
         (sp) =>
-          dateIsInMonth(sp.payment_date, m.key) &&
+          dateIsInRange(sp.payment_date, b.startDate, b.endDate) &&
           !expenses.some(
             (e) =>
               e.id === sp.id ||
@@ -623,7 +700,7 @@ function CashFlowChart({
       )
       .reduce((sum, sp) => sum + Number(sp.amount || 0), 0)
     const exp = ledgerExp + legacyExp
-    return { month: m.shortMonth, income: inc, expense: exp }
+    return { month: b.label, income: inc, expense: exp }
   })
 
   const maxVal = Math.max(...data.map((d) => Math.max(d.income, d.expense)), 0)
@@ -681,8 +758,8 @@ function CashFlowChart({
 
 function Dashboard({
   openPage,
-  selectedMonth,
-  onMonthChange,
+  dateRange,
+  onDateRangeChange,
   clients = [],
   payments = [],
   expenses = [],
@@ -691,8 +768,8 @@ function Dashboard({
   userName,
 }: {
   openPage: (page: Page) => void
-  selectedMonth: string
-  onMonthChange: (monthKey: string) => void
+  dateRange: DateRange
+  onDateRangeChange: (range: DateRange) => void
   clients: ClientRecord[]
   payments: ClientPaymentRecord[]
   expenses: ExpenseRecord[]
@@ -700,26 +777,26 @@ function Dashboard({
   currency: string
   userName: string
 }) {
-  const currentMonthInfo = getMonthByKey(selectedMonth)
+  const rangeLabel = formatDateRangeLabel(dateRange)
 
-  const activeClientsInMonth = clients.filter((c) => {
+  const activeClientsInRange = clients.filter((c) => {
     if (c.status === "Inactive") return false
     return (
-      c.start_date <= currentMonthInfo.endDate &&
-      c.end_date >= currentMonthInfo.startDate
+      c.start_date <= dateRange.endDate &&
+      c.end_date >= dateRange.startDate
     )
   })
 
-  const totalClientRevenue = activeClientsInMonth.reduce(
+  const totalClientRevenue = activeClientsInRange.reduce(
     (sum, c) => sum + Number(c.amount || 0),
     0,
   )
 
-  // Total Income = Actual cash received from clients in the selected month
-  const monthPayments = payments.filter((p) =>
-    dateIsInMonth(p.payment_date, selectedMonth),
+  // Total Income = Actual cash received from clients in the selected date range
+  const rangePayments = payments.filter((p) =>
+    dateIsInRange(p.payment_date, dateRange.startDate, dateRange.endDate),
   )
-  const totalIncome = monthPayments.reduce(
+  const totalIncome = rangePayments.reduce(
     (sum, p) => sum + Number(p.amount || 0),
     0,
   )
@@ -727,19 +804,19 @@ function Dashboard({
 
   const pendingPayments = Math.max(0, totalClientRevenue - totalIncome)
 
-  // Expenses recorded in the ledger for this month (including operating costs and Staff Salary)
-  const monthExpenses = expenses.filter((e) =>
-    dateIsInMonth(e.date, selectedMonth),
+  // Expenses recorded in the ledger for this date range (including operating costs and Staff Salary)
+  const rangeExpenses = expenses.filter((e) =>
+    dateIsInRange(e.date, dateRange.startDate, dateRange.endDate),
   )
-  const totalExpensesFromLedger = monthExpenses.reduce(
+  const totalExpensesFromLedger = rangeExpenses.reduce(
     (sum, e) => sum + Number(e.amount || 0),
     0,
   )
 
   // Legacy staff payments: count only if not already tracked in the expenses ledger
-  const legacyMonthStaffPayments = staffPayments.filter(
+  const legacyRangeStaffPayments = staffPayments.filter(
     (sp) =>
-      dateIsInMonth(sp.payment_date, selectedMonth) &&
+      dateIsInRange(sp.payment_date, dateRange.startDate, dateRange.endDate) &&
       !expenses.some(
         (e) =>
           e.id === sp.id ||
@@ -748,7 +825,7 @@ function Dashboard({
             isStaffSalaryExpense(e)),
       ),
   )
-  const legacyStaffTotal = legacyMonthStaffPayments.reduce(
+  const legacyStaffTotal = legacyRangeStaffPayments.reduce(
     (sum, sp) => sum + Number(sp.amount || 0),
     0,
   )
@@ -765,12 +842,12 @@ function Dashboard({
       : "0% margin"
 
   // Staff Salary & compensation metrics
-  const staffSalaryExpenses = monthExpenses.filter((e) => isStaffSalaryExpense(e))
+  const staffSalaryExpenses = rangeExpenses.filter((e) => isStaffSalaryExpense(e))
   const staffPaid =
     staffSalaryExpenses
       .filter((e) => e.status === "Paid")
       .reduce((sum, e) => sum + Number(e.amount || 0), 0) +
-    legacyMonthStaffPayments
+    legacyRangeStaffPayments
       .filter((sp) => sp.status === "Paid")
       .reduce((sum, sp) => sum + Number(sp.amount || 0), 0)
 
@@ -778,7 +855,7 @@ function Dashboard({
     staffSalaryExpenses
       .filter((e) => e.status === "Pending")
       .reduce((sum, e) => sum + Number(e.amount || 0), 0) +
-    legacyMonthStaffPayments
+    legacyRangeStaffPayments
       .filter((sp) => sp.status === "Pending")
       .reduce((sum, sp) => sum + Number(sp.amount || 0), 0)
 
@@ -793,7 +870,7 @@ function Dashboard({
     [
       "Total Client Revenue",
       formatMoney(totalClientRevenue, currency),
-      `${activeClientsInMonth.length} active client${activeClientsInMonth.length === 1 ? "" : "s"}`,
+      `${activeClientsInRange.length} active client${activeClientsInRange.length === 1 ? "" : "s"}`,
       "briefcase",
     ],
     [
@@ -811,7 +888,7 @@ function Dashboard({
     [
       "Total Expenses",
       formatMoney(totalExpenses, currency),
-      `${currentMonthInfo.shortMonth} operating & salary costs`,
+      `${rangeLabel} operating & salary costs`,
       "expenses",
     ],
     [
@@ -837,7 +914,7 @@ function Dashboard({
       isPositive: boolean
     }[] = []
 
-    monthPayments.forEach((p) => {
+    rangePayments.forEach((p) => {
       const client = clients.find((c) => c.id === p.client_id)
       list.push({
         title: "Payment received",
@@ -848,7 +925,7 @@ function Dashboard({
       })
     })
 
-    monthExpenses.forEach((e) => {
+    rangeExpenses.forEach((e) => {
       list.push({
         title: "Expense recorded",
         sub: `${e.category} — ${e.recipient}`,
@@ -859,18 +936,18 @@ function Dashboard({
     })
 
     return list.slice(0, 4)
-  }, [monthPayments, monthExpenses, clients, currency])
+  }, [rangePayments, rangeExpenses, clients, currency])
 
   return (
     <>
       <PageHeader
         eyebrow="Overview"
         title={`${getGreeting()}, ${userName}.`}
-        description="Here’s how Filmdappa Media is performing this month."
+        description={`Here’s how Filmdappa Media is performing (${rangeLabel}).`}
         action={
-          <MonthNavigator
-            selectedMonth={selectedMonth}
-            onChange={onMonthChange}
+          <DateRangeFilter
+            dateRange={dateRange}
+            onChange={onDateRangeChange}
           />
         }
       />
@@ -912,7 +989,7 @@ function Dashboard({
             </div>
           </div>
           <CashFlowChart
-            selectedMonth={selectedMonth}
+            dateRange={dateRange}
             payments={payments}
             expenses={expenses}
             staffPayments={staffPayments}
@@ -924,7 +1001,7 @@ function Dashboard({
           <div className="panel-heading">
             <div>
               <h2>Payment overview</h2>
-              <p>Current month collections</p>
+              <p>{rangeLabel} collections</p>
             </div>
           </div>
           <div className="donut-row">
@@ -958,7 +1035,7 @@ function Dashboard({
         <div className="panel-heading">
           <div>
             <h2>Recent activity</h2>
-            <p>Latest financial updates for {currentMonthInfo.label}</p>
+            <p>Latest financial updates for {rangeLabel}</p>
           </div>
           <button className="text-link" onClick={() => openPage("Audit Logs")}>
             View audit logs <Icon name="arrow" size={15} />
@@ -966,7 +1043,7 @@ function Dashboard({
         </div>
         {recentActivities.length === 0 ? (
           <div className="empty-box" style={{ padding: "30px 20px" }}>
-            <p>No recent activity recorded yet for this month.</p>
+            <p>No recent activity recorded yet for this period.</p>
           </div>
         ) : (
           <div className="activity-list">
@@ -1780,15 +1857,15 @@ function ClientDetails({
 
 function Expenses({
   expenses,
-  selectedMonth,
-  onMonthChange,
+  dateRange,
+  onDateRangeChange,
   openModal,
   onDeleteExpense,
   currency,
 }: {
   expenses: ExpenseRecord[]
-  selectedMonth: string
-  onMonthChange: (monthKey: string) => void
+  dateRange: DateRange
+  onDateRangeChange: (range: DateRange) => void
   openModal: (type: string, targetId?: string, initialData?: any) => void
   onDeleteExpense: (id: string) => Promise<void>
   currency: string
@@ -1796,11 +1873,11 @@ function Expenses({
   const [query, setQuery] = useState("")
   const [categoryFilter, setCategoryFilter] = useState("All categories")
 
-  const monthExpenses = expenses.filter((e) =>
-    dateIsInMonth(e.date, selectedMonth),
+  const rangeExpenses = expenses.filter((e) =>
+    dateIsInRange(e.date, dateRange.startDate, dateRange.endDate),
   )
 
-  const filtered = monthExpenses.filter((e) => {
+  const filtered = rangeExpenses.filter((e) => {
     const matchesQ =
       `${e.category} ${e.description} ${e.recipient} ${e.client_name || ""}`
         .toLowerCase()
@@ -1810,14 +1887,14 @@ function Expenses({
     return matchesQ && matchesC
   })
 
-  const totalThisMonth = monthExpenses.reduce(
+  const totalThisPeriod = rangeExpenses.reduce(
     (sum, e) => sum + Number(e.amount || 0),
     0,
   )
-  const paidExpenses = monthExpenses
+  const paidExpenses = rangeExpenses
     .filter((e) => e.status === "Paid")
     .reduce((sum, e) => sum + Number(e.amount || 0), 0)
-  const pendingExpenses = monthExpenses
+  const pendingExpenses = rangeExpenses
     .filter((e) => e.status === "Pending")
     .reduce((sum, e) => sum + Number(e.amount || 0), 0)
 
@@ -1836,8 +1913,8 @@ function Expenses({
 
       <section className="summary-strip">
         <div>
-          <span>Total this month</span>
-          <strong>{formatMoney(totalThisMonth, currency)}</strong>
+          <span>Total in period</span>
+          <strong>{formatMoney(totalThisPeriod, currency)}</strong>
         </div>
         <div>
           <span>Paid expenses</span>
@@ -1873,9 +1950,9 @@ function Expenses({
               <option>Other</option>
             </select>
           </label>
-          <MonthNavigator
-            selectedMonth={selectedMonth}
-            onChange={onMonthChange}
+          <DateRangeFilter
+            dateRange={dateRange}
+            onChange={onDateRangeChange}
           />
         </div>
       </div>
@@ -1884,7 +1961,7 @@ function Expenses({
         {filtered.length === 0 ? (
           <div className="empty-box">
             <Icon name="expenses" size={30} />
-            <strong>No expenses recorded for this month</strong>
+            <strong>No expenses recorded for this period</strong>
             <p>Click "Add expense" above to record a new business expense in Supabase.</p>
           </div>
         ) : (
@@ -1957,8 +2034,8 @@ function Staff({
   staff,
   staffPayments,
   expenses,
-  selectedMonth,
-  onMonthChange,
+  dateRange,
+  onDateRangeChange,
   openStaff,
   openModal,
   onDeleteExpense,
@@ -1968,17 +2045,17 @@ function Staff({
   staff: StaffRecord[]
   staffPayments: StaffPaymentRecord[]
   expenses: ExpenseRecord[]
-  selectedMonth: string
-  onMonthChange: (monthKey: string) => void
+  dateRange: DateRange
+  onDateRangeChange: (range: DateRange) => void
   openStaff: (id: string) => void
   openModal: (type: string, staffId?: string, initialData?: any) => void
   onDeleteExpense: (id: string) => Promise<void>
   onDeleteStaffPayment: (id: string) => Promise<void>
   currency: string
 }) {
-  const currentMonthInfo = getMonthByKey(selectedMonth)
+  const rangeLabel = formatDateRangeLabel(dateRange)
 
-  // Combined salary expense records for the selected month
+  // Combined salary expense records for the selected date range
   const monthSalaryRecords = useMemo(() => {
     const list: {
       id: string
@@ -2000,7 +2077,11 @@ function Staff({
 
     // Expenses with category "Staff Salary" or linked to staff
     expenses
-      .filter((e) => isStaffSalaryExpense(e) && dateIsInMonth(e.date, selectedMonth))
+      .filter(
+        (e) =>
+          isStaffSalaryExpense(e) &&
+          dateIsInRange(e.date, dateRange.startDate, dateRange.endDate),
+      )
       .forEach((e) => {
         const matched = staff.find((s) => expenseMatchesStaff(e, s))
         list.push({
@@ -2026,7 +2107,7 @@ function Staff({
     staffPayments
       .filter(
         (sp) =>
-          dateIsInMonth(sp.payment_date, selectedMonth) &&
+          dateIsInRange(sp.payment_date, dateRange.startDate, dateRange.endDate) &&
           !expenses.some((e) => e.id === sp.id),
       )
       .forEach((sp) => {
@@ -2050,7 +2131,7 @@ function Staff({
       })
 
     return list.sort((a, b) => b.date.localeCompare(a.date))
-  }, [expenses, staffPayments, staff, selectedMonth, onDeleteExpense, onDeleteStaffPayment])
+  }, [expenses, staffPayments, staff, dateRange, onDeleteExpense, onDeleteStaffPayment])
 
   return (
     <>
@@ -2100,12 +2181,12 @@ function Staff({
               (e) =>
                 isStaffSalaryExpense(e) &&
                 expenseMatchesStaff(e, person) &&
-                dateIsInMonth(e.date, selectedMonth),
+                dateIsInRange(e.date, dateRange.startDate, dateRange.endDate),
             )
             const pLegacyPayments = staffPayments.filter(
               (sp) =>
                 sp.staff_id === person.id &&
-                dateIsInMonth(sp.payment_date, selectedMonth) &&
+                dateIsInRange(sp.payment_date, dateRange.startDate, dateRange.endDate) &&
                 !expenses.some((e) => e.id === sp.id),
             )
 
@@ -2172,13 +2253,13 @@ function Staff({
             <h2>Staff Salary & Expense Records</h2>
             <p>
               Salary and compensation expenses recorded in the financial ledger for{" "}
-              {currentMonthInfo.label}.
+              {rangeLabel}.
             </p>
           </div>
           <div className="button-row">
-            <MonthNavigator
-              selectedMonth={selectedMonth}
-              onChange={onMonthChange}
+            <DateRangeFilter
+              dateRange={dateRange}
+              onChange={onDateRangeChange}
             />
           </div>
         </div>
@@ -2186,7 +2267,7 @@ function Staff({
         {monthSalaryRecords.length === 0 ? (
           <div className="empty-box">
             <Icon name="staff" size={28} />
-            <strong>No staff salary expenses recorded for this month</strong>
+            <strong>No staff salary expenses recorded for this period</strong>
             <p>
               Click "Record salary expense" above or add an expense under category
               "Staff Salary" to track compensation in Supabase.
@@ -2544,8 +2625,8 @@ function StaffDetails({
 // ─── Monthly Reports Component ──────────────────────────────────────────────
 
 function Reports({
-  selectedMonth,
-  onMonthChange,
+  dateRange,
+  onDateRangeChange,
   clients,
   payments,
   expenses,
@@ -2554,8 +2635,8 @@ function Reports({
   currency,
   settings,
 }: {
-  selectedMonth: string
-  onMonthChange: (monthKey: string) => void
+  dateRange: DateRange
+  onDateRangeChange: (range: DateRange) => void
   clients: ClientRecord[]
   payments: ClientPaymentRecord[]
   expenses: ExpenseRecord[]
@@ -2567,7 +2648,17 @@ function Reports({
   const [reportType, setReportType] = useState<ReportType>("comprehensive")
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false)
 
-  const monthInfo = getMonthByKey(selectedMonth)
+  const rangeLabel = formatDateRangeLabel(dateRange)
+  const monthInfo: MonthOption = {
+    key: `${dateRange.startDate}_to_${dateRange.endDate}`,
+    label: rangeLabel,
+    monthName: rangeLabel,
+    shortMonth: rangeLabel,
+    year: Number(dateRange.startDate.slice(0, 4)) || 2026,
+    monthIndex: (Number(dateRange.startDate.slice(5, 7)) || 1) - 1,
+    startDate: dateRange.startDate,
+    endDate: dateRange.endDate,
+  }
 
   const activeClients = clients.filter(
     (c) =>
@@ -2581,7 +2672,7 @@ function Reports({
   )
 
   const monthPayments = payments.filter((p) =>
-    dateIsInMonth(p.payment_date, selectedMonth),
+    dateIsInRange(p.payment_date, dateRange.startDate, dateRange.endDate),
   )
   const cashReceived = monthPayments.reduce(
     (sum, p) => sum + Number(p.amount || 0),
@@ -2591,12 +2682,12 @@ function Reports({
   const outstanding = Math.max(0, totalRevenue - cashReceived)
 
   const monthExpenses = expenses.filter((e) =>
-    dateIsInMonth(e.date, selectedMonth),
+    dateIsInRange(e.date, dateRange.startDate, dateRange.endDate),
   )
 
   const legacyMonthStaffPayments = staffPayments.filter(
     (sp) =>
-      dateIsInMonth(sp.payment_date, selectedMonth) &&
+      dateIsInRange(sp.payment_date, dateRange.startDate, dateRange.endDate) &&
       !expenses.some(
         (e) =>
           e.id === sp.id ||
@@ -2688,10 +2779,10 @@ function Reports({
         title="Month-end report"
         description={`${monthInfo.label} · Revenue, cash and net income derived from actual Supabase records.`}
         action={
-          <div className="button-row" style={{ flexWrap: "wrap" }}>
-            <MonthNavigator
-              selectedMonth={selectedMonth}
-              onChange={onMonthChange}
+          <div className="button-row" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
+            <DateRangeFilter
+              dateRange={dateRange}
+              onChange={onDateRangeChange}
             />
             <Button
               variant="outline"
@@ -3943,8 +4034,9 @@ export default function App() {
   } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
-  // Financial Calendar: starts at October 2026
-  const [selectedMonth, setSelectedMonth] = useState<string>(INITIAL_MONTH_KEY)
+  // Date-wise financial filter (defaults to This Month)
+  const [dateRange, setDateRange] = useState<DateRange>(() => getDefaultDateRange())
+  const selectedMonth = dateRange.startDate.slice(0, 7)
 
   // Real CRM database state (starts empty, loaded from Supabase / store)
   const [clients, setClients] = useState<ClientRecord[]>([])
@@ -4308,8 +4400,8 @@ export default function App() {
     content = (
       <Dashboard
         openPage={go}
-        selectedMonth={selectedMonth}
-        onMonthChange={setSelectedMonth}
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
         clients={clients}
         payments={payments}
         expenses={expenses}
@@ -4338,8 +4430,8 @@ export default function App() {
     content = (
       <Expenses
         expenses={expenses}
-        selectedMonth={selectedMonth}
-        onMonthChange={setSelectedMonth}
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
         openModal={(type, _tId, initData) =>
           setModal({ type, initialData: initData })
         }
@@ -4353,8 +4445,8 @@ export default function App() {
         staff={staff}
         staffPayments={staffPayments}
         expenses={expenses}
-        selectedMonth={selectedMonth}
-        onMonthChange={setSelectedMonth}
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
         openStaff={handleOpenStaff}
         openModal={(type, sId, initData) =>
           setModal({ type, targetId: sId, initialData: initData })
@@ -4367,8 +4459,8 @@ export default function App() {
   } else if (page === "Monthly Reports") {
     content = (
       <Reports
-        selectedMonth={selectedMonth}
-        onMonthChange={setSelectedMonth}
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
         clients={clients}
         payments={payments}
         expenses={expenses}
